@@ -1,18 +1,32 @@
-# TRcontrol
+# T 字路口號誌比較
 
-Adaptive traffic signal control simulation for urban intersections.
+[開啟模擬](https://posen8745-cell.github.io/T-junction-control/)
 
-This project simulates a signalized intersection with:
-- Mixed traffic phases
-- Pedestrian WALK + CLEAR protection
-- Upstream vehicle sensors (100m, 3 intersections ahead)
-- Adaptive green time tuning based on traffic pressure
+選一種車流情境，兩套號誌會從同一秒開始，接收相同的汽車、路線和速度。切換「固定秒數」和「程式疏導」可以查看同一模擬時刻的兩個路口。按「查看 5 分鐘結果」可直接完成比較。
 
-## Structure
-- `index.html` : visualization
-- `config/`    : intersection definitions (JSON)
-- `src/`       : state machine & controller logic
-- `docs/`      : design notes
+固定配時沿用原平峰預設，主線直行 26 秒、主線直行與轉彎 28 秒、支線 38 秒。程式模式每秒檢查停止線前各車道的第一輛車。達最短綠燈後，如果連續兩秒沒有可放行的近車，就提早切換。若還有車，可延長到固定配時再加 12 秒，最長不超過 120 秒。支線保留至少 15 秒，或使用者設定的較短固定秒數。兩套模式使用同一套黃燈、全紅與行人通行、清空規則。
 
-## Demo
-This project is deployed using GitHub Pages.
+## 預設情境的模擬結果
+
+「主線車潮突然增加」前 45 秒以右側左轉車潮為主，兩種控制在 5 分鐘內都收到 111 輛車。
+
+| 指標 | 固定秒數 | 程式疏導 |
+| --- | ---: | ---: |
+| 平均停等 | 31.0 秒 | 24.9 秒 |
+| 最久停等 | 126.3 秒 | 101.0 秒 |
+| 主線平均停等 | 31.8 秒 | 22.2 秒 |
+| 支線平均停等 | 29.3 秒 | 31.0 秒 |
+| 已放行 | 96 輛 | 108 輛 |
+| 尚未放行 | 15 輛 | 3 輛 |
+
+整體平均停等約少兩成，支線平均多等約 1.7 秒。切換到平峰情境，67 輛來車的平均停等則從 39.1 秒降至 36.3 秒。車流情境、時段和配時會影響結果，數字來自模擬車流。
+
+停等累計包含入口排隊、畫面內停住的時間及仍在等待的車。已放行指獲准越過停止位置的車。
+
+## 執行檢查
+
+```sh
+node tests/traffic-comparison.test.cjs
+```
+
+網站首頁為 `index.html`，模擬模型在 `src/traffic-comparison.js`，黃燈與全紅的預設秒數讀取 `config/intersection_I001.json`。

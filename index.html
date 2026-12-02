@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>T字路口｜順暢版：半重疊 + spawn每秒制 + CLEAR不降速（含左右10秒、下方20秒）</title>
+  <title>T 字路口｜固定秒數與程式疏導</title>
   <style>
     :root{
       --bg:#0b1220;
@@ -29,7 +29,7 @@
       margin:0 auto;
       padding:18px;
       display:grid;
-      grid-template-columns: 1fr 460px;
+      grid-template-columns: minmax(0, 1fr) minmax(310px, 440px);
       gap:16px;
       align-items:start;
     }
@@ -43,7 +43,7 @@
     .canvasWrap{ padding:12px; }
     canvas{
       width:100%;
-      height:680px;
+      aspect-ratio: 800 / 680;
       display:block;
       background: rgba(0,0,0,0.18);
       border-radius: 12px;
@@ -71,7 +71,7 @@
     .row{ display:flex; gap:10px; align-items:center; justify-content:space-between; margin:10px 0; }
     label{ font-size: 13px; color: var(--muted); }
     input[type="number"]{
-      width: 190px;
+      width: min(110px, 42%);
       padding: 8px 10px;
       border-radius: 10px;
       border: 1px solid rgba(255,255,255,0.14);
@@ -140,7 +140,6 @@
       border: 1px solid rgba(255,255,255,0.10);
     }
 
-    /* ✅ 早上/晚上、右斑馬線 有/無 按鈕 */
     .modeBtns{
       display:flex;
       gap:10px;
@@ -164,851 +163,216 @@
     }
     .modeBtn:disabled{opacity:.55; cursor:not-allowed; box-shadow:none}
 
-    /* ✅ 右斑馬線關閉時：灰掉整塊卡片 */
-    .subcard.disabled{
-      opacity: .45;
-      filter: grayscale(1);
-      pointer-events: none;
+    h1{font-size:20px}
+    h2{font-size:15px;margin:0 0 8px}
+    .comparison{margin-bottom:16px;padding:14px}
+    .comparison table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+    .comparison th,.comparison td{padding:7px 4px;text-align:right;border-bottom:1px solid var(--line)}
+    .comparison tr > :first-child{text-align:left}
+    .result{font-weight:700;min-height:1.5em;margin:10px 0 4px}
+    .improved{color:var(--good)}
+    .worsened{color:var(--warn)}
+    select{padding:7px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px}
+    details{margin-top:12px}
+    summary{cursor:pointer;color:var(--muted)}
+    ol{padding-left:21px;margin:4px 0}
+    @media (max-width: 850px){
+      .wrap{grid-template-columns:minmax(0,1fr);padding:10px;gap:10px}
+      .canvasWrap{padding:8px}
     }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="card canvasWrap">
-      <canvas id="c"></canvas>
+      <div class="comparison">
+        <h1>T 字路口號誌比較</h1>
+        <div class="row">
+          <label for="scenario">車流情境</label>
+          <select id="scenario">
+            <option value="surge">主線車潮突然增加</option>
+            <option value="balanced">平峰車流</option>
+            <option value="morning">早上車流</option>
+            <option value="evening">晚上車流</option>
+          </select>
+        </div>
+        <div class="tiny" id="scenarioHint"></div>
+        <div class="btns">
+          <button id="toggle">暫停</button>
+          <button id="reset">重新模擬</button>
+          <button id="finish">查看 5 分鐘結果</button>
+        </div>
+        <div class="row"><span id="clock" class="mono">0 / 300 秒</span><label for="speed">速度
+          <select id="speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="10">10×</option></select>
+        </label></div>
+        <div class="modeBtns" role="group" aria-label="切換路口畫面">
+          <button class="modeBtn" id="showFixed" aria-pressed="true">固定秒數</button>
+          <button class="modeBtn" id="showAdaptive" aria-pressed="false">程式疏導</button>
+        </div>
+      </div>
+      <canvas id="c" role="img" aria-label="紅綠燈與車流的 T 字路口模擬"></canvas>
+      <div class="note"><strong id="decision">等候程式調整綠燈</strong><ol id="decisionLog"></ol></div>
     </div>
 
     <div class="card panel">
-      <h1>
-        ✅ 順暢版：主線1「半重疊」（轉彎綠也放直行）＋✅ 排隊跟車（不穿越前車）<br/>
-        ✅ spawn 每秒制（不跟 FPS 綁定）＋✅ 行人 WALK/CLEAR 不再全域擋車（只擋衝突方向）<br/>
-        ✅ 行人：左/下固定（右可切換有/無）<br/>
-        建議 spawn 0.18~0.25；≥0.35 仍可能超飽和。
-      </h1>
-
+      <section class="comparison" aria-labelledby="resultsTitle">
+        <h2 id="resultsTitle">同一批車的停等比較</h2>
+        <table>
+          <thead><tr><th scope="col">指標</th><th scope="col">固定秒數</th><th scope="col">程式疏導</th><th scope="col">差異</th></tr></thead>
+          <tbody id="metrics"></tbody>
+        </table>
+        <p class="result" id="result" aria-live="polite">模擬進行中</p>
+        <div class="tiny">停等以秒計，包含還在等和零停等的車。差異依四捨五入前的數值計算。</div>
+      </section>
       <div class="pill">
         <span class="dot green" id="phaseDot"></span>
-        <span id="phaseText">Phase：主線1 直行綠</span>
+        <span id="phaseText"></span>
       </div>
-
-      <div class="divider"></div>
-
-      <div class="row">
-        <label>自動切模式（依排隊）</label>
-        <input type="checkbox" id="autoMode" checked />
-      </div>
-      <div class="tiny" id="autoHint" style="margin-top:-6px;">
-        Auto：觀察停止線前排隊數，在每輪開始決定 AM/MID/PM2（含滯後避免抖動）
-      </div>
-
-      <!-- ✅ 早上 / 晚上 兩個按鈕 -->
-      <div class="modeBtns">
-        <button class="modeBtn" id="btnMorning">早上</button>
-        <button class="modeBtn" id="btnEvening">晚上</button>
-      </div>
-      <div class="tiny" id="manualHint" style="margin-top:6px;">
-        手動：按下「早上/晚上」會直接套用（並自動關掉 Auto）。
-      </div>
-
-      <!-- ✅ 右斑馬線 有 / 無 -->
+      <div class="kv"><div>本時段剩餘</div><div class="mono" id="count">--</div></div>
+      <details>
+        <summary>調整號誌、車流量與斑馬線</summary>
+        <p class="tiny">每次調整會讓兩種控制從同一秒重新開始。</p>
       <div class="modeBtns" style="margin-top:10px;">
         <button class="modeBtn" id="btnRightXwalkOn">有右斑馬線</button>
         <button class="modeBtn" id="btnRightXwalkOff">無右斑馬線</button>
       </div>
-      <div class="tiny" id="xwalkHint" style="margin-top:6px;">
-        右斑馬線：切換後會立刻影響行人序列（左→〔右可選〕→下）。
-      </div>
 
       <div class="divider"></div>
 
       <div class="row">
-        <label>主線1 直行綠（M1_SG）</label>
-        <input type="number" id="tM1SG" min="10" max="120" value="25" />
+        <label for="tM1SG">主線1 直行綠（M1_SG）</label>
+        <input type="number" id="tM1SG" min="10" max="120" value="26" />
       </div>
       <div class="row">
-        <label>主線1 轉彎綠（M1_TG）</label>
-        <input type="number" id="tM1TG" min="6" max="90" value="20" />
+        <label for="tM1TG">主線1 轉彎綠（M1_TG）</label>
+        <input type="number" id="tM1TG" min="6" max="90" value="28" />
       </div>
       <div class="row">
-        <label>主線1 黃（M1_Y）</label>
+        <label for="tM1Y">主線1 黃（M1_Y）</label>
         <input type="number" id="tM1Y" min="2" max="10" value="3" />
       </div>
 
       <div class="row">
-        <label>主線2 混放綠（M2_G）</label>
-        <input type="number" id="tM2G" min="10" max="120" value="35" />
+        <label for="tM2G">主線2 混放綠（M2_G）</label>
+        <input type="number" id="tM2G" min="10" max="120" value="38" />
       </div>
       <div class="row">
-        <label>主線2 黃（M2_Y）</label>
+        <label for="tM2Y">主線2 黃（M2_Y）</label>
         <input type="number" id="tM2Y" min="2" max="10" value="3" />
       </div>
 
       <div class="row">
-        <label>全紅緩衝（AR）</label>
-        <input type="number" id="tAR" min="1" max="15" value="1" />
+        <label for="tAR">全紅緩衝（AR）</label>
+        <input type="number" id="tAR" min="1" max="15" value="2" />
       </div>
 
       <div class="row">
-        <label>車流生成率（0~1）</label>
-        <input type="number" id="spawn" min="0" max="1" step="0.05" value="0.20" />
+        <label for="spawn">基礎來車機率（每秒 0–1）</label>
+        <input type="number" id="spawn" min="0" max="1" step="0.05" value="0.35" />
       </div>
 
       <div class="subcard">
         <div class="tiny">
           行人序列：左→（右可選）→下。每條會跑 <code>WALK</code> 再跑 <code>CLEAR</code>。<br/>
-          WALK/CLEAR 期間：只擋「衝突方向車流」，其他車流照走（避免全靜止）。
+          兩種控制在 WALK/CLEAR 期間都維持車輛紅燈。
         </div>
 
         <div class="grid2">
           <div class="subcard" style="margin:0;">
             <div class="checkrow">
-              <label>左斑馬線</label><input type="checkbox" id="pLeftOn" checked />
+              <label for="pLeftOn">左斑馬線</label><input type="checkbox" id="pLeftOn" checked />
             </div>
-            <div class="row"><label>WALK</label><input type="number" id="pLeftWalk" min="3" max="60" value="10" /></div>
-            <div class="row"><label>CLEAR</label><input type="number" id="pLeftClr" min="2" max="30" value="6" /></div>
+            <div class="row"><label for="pLeftWalk">WALK</label><input type="number" id="pLeftWalk" min="3" max="60" value="10" /></div>
+            <div class="row"><label for="pLeftClr">CLEAR</label><input type="number" id="pLeftClr" min="2" max="30" value="6" /></div>
           </div>
 
-          <!-- ✅ 右斑馬線卡片：可被整塊灰掉 -->
-          <div class="subcard" id="rightPedCard" style="margin:0;">
+          <div class="subcard" style="margin:0;">
             <div class="checkrow">
-              <label>右斑馬線</label><input type="checkbox" id="pRightOn" checked />
+              <label for="pRightOn">右斑馬線</label><input type="checkbox" id="pRightOn" checked />
             </div>
-            <div class="row"><label>WALK</label><input type="number" id="pRightWalk" min="3" max="60" value="10" /></div>
-            <div class="row"><label>CLEAR</label><input type="number" id="pRightClr" min="2" max="30" value="6" /></div>
+            <div class="row"><label for="pRightWalk">WALK</label><input type="number" id="pRightWalk" min="3" max="60" value="10" /></div>
+            <div class="row"><label for="pRightClr">CLEAR</label><input type="number" id="pRightClr" min="2" max="30" value="6" /></div>
           </div>
 
           <div class="subcard" style="margin:0; grid-column:1 / span 2;">
             <div class="checkrow">
-              <label>下方斑馬線</label><input type="checkbox" id="pBottomOn" checked />
+              <label for="pBottomOn">下方斑馬線</label><input type="checkbox" id="pBottomOn" checked />
             </div>
-            <div class="row"><label>WALK</label><input type="number" id="pBottomWalk" min="3" max="60" value="20" /></div>
-            <div class="row"><label>CLEAR</label><input type="number" id="pBottomClr" min="2" max="30" value="8" /></div>
+            <div class="row"><label for="pBottomWalk">WALK</label><input type="number" id="pBottomWalk" min="3" max="60" value="20" /></div>
+            <div class="row"><label for="pBottomClr">CLEAR</label><input type="number" id="pBottomClr" min="2" max="30" value="8" /></div>
           </div>
         </div>
 
-        <div class="note">
-          ✅ Auto 會依排隊判斷：<br/>
-          - 右主線左轉隊列最大 → AM（早上）<br/>
-          - 主2右轉隊列最大 → PM2（晚上）<br/>
-          - 其他 → MID（均衡）<br/><br/>
-          ※ 行人秒數固定（左 10/6、右 10/6、下 20/8），右斑馬線可切換「有/無」。
-        </div>
       </div>
-
-      <div class="btns">
-        <button id="toggle">暫停</button>
-        <button id="reset">重置</button>
-      </div>
-
-      <div class="divider"></div>
-
-      <div class="kv"><div>主線1 車燈</div><div class="mono" id="sigM1">GREEN</div></div>
-      <div class="kv"><div>主線2 車燈</div><div class="mono" id="sigM2">RED</div></div>
-      <div class="kv"><div>行人狀態</div><div class="mono" id="sigPed">STOP</div></div>
-      <div class="kv"><div>本相位剩餘秒</div><div class="mono" id="count">--</div></div>
-      <div class="kv"><div>排隊(估)</div><div class="mono" id="qText">--</div></div>
+      </details>
     </div>
   </div>
 
+<script src="./src/traffic-comparison.js"></script>
 <script>
 (() => {
-  const canvas = document.getElementById('c');
+  const { PH, STEPS_PER_SECOND, DURATION, makeComparison, makeGeometry, signals, metrics } = window.TrafficComparison;
+  const $ = id => document.getElementById(id);
+  const canvas = $('c');
   const ctx = canvas.getContext('2d');
-  const $ = (id) => document.getElementById(id);
-
-  const ui = {
-    tM1SG: $('tM1SG'),
-    tM1TG: $('tM1TG'),
-    tM1Y: $('tM1Y'),
-    tM2G: $('tM2G'), tM2Y: $('tM2Y'),
-    tAR: $('tAR'),
-    spawn: $('spawn'),
-
-    pLeftOn: $('pLeftOn'), pRightOn: $('pRightOn'), pBottomOn: $('pBottomOn'),
-    pLeftWalk: $('pLeftWalk'), pLeftClr: $('pLeftClr'),
-    pRightWalk: $('pRightWalk'), pRightClr: $('pRightClr'),
-    pBottomWalk: $('pBottomWalk'), pBottomClr: $('pBottomClr'),
-
-    rightPedCard: $('rightPedCard'),
-
-    autoMode: $('autoMode'),
-    autoHint: $('autoHint'),
-    qText: $('qText'),
-
-    btnMorning: $('btnMorning'),
-    btnEvening: $('btnEvening'),
-    manualHint: $('manualHint'),
-
-    btnRightXwalkOn: $('btnRightXwalkOn'),
-    btnRightXwalkOff: $('btnRightXwalkOff'),
-    xwalkHint: $('xwalkHint'),
-
-    toggle: $('toggle'), reset: $('reset'),
-
-    phaseDot: $('phaseDot'), phaseText: $('phaseText'),
-    sigM1: $('sigM1'), sigM2: $('sigM2'),
-    sigPed: $('sigPed'), count: $('count'),
+  const g = makeGeometry();
+  const scenarios = {
+    surge: { rate:0.35, hint:'前 45 秒以右側轉彎車潮為主，接著減少來車。' },
+    balanced: { rate:0.20, hint:'來車機率維持固定，方向分布較均衡。' },
+    morning: { rate:0.22, hint:'右側左轉車比例較高。' },
+    evening: { rate:0.22, hint:'支線右轉車比例較高。' },
   };
+  const metricRows = [
+    ['mean', '平均停等', 1, true],
+    ['worst', '最久停等', 1, true],
+    ['main', '主線平均停等', 1, true],
+    ['stem', '支線平均停等', 1, true],
+    ['queue', '尚未放行', 0, true],
+    ['passed', '已放行', 0, false],
+  ].map(([key, label, digits, lower]) => {
+    const row = $('metrics').insertRow();
+    const heading = document.createElement('th');
+    heading.scope = 'row';
+    heading.textContent = label;
+    row.append(heading);
+    return { key, digits, lower, fixed:row.insertCell(), adaptive:row.insertCell(), difference:row.insertCell() };
+  });
 
-  const SIG = { RED:'RED', YELLOW:'YELLOW', GREEN:'GREEN' };
+  let comparison;
+  let view = 'fixed';
+  let running = true;
+  let accumulator = 0;
+  let last = performance.now();
+  let lastUpdate;
 
-  // ===== JSON Config Loader =====
-  let CONFIG = null;
-
-  async function loadConfig(){
-    const res = await fetch('./config/intersection_I001.json', { cache: 'no-store' });
-    if (!res.ok) throw new Error(`Config load failed: HTTP ${res.status} ${res.statusText}`);
-    CONFIG = await res.json();
-    console.log('✅ CONFIG loaded:', CONFIG);
-    return CONFIG;
+  function bounded(id, min, max, fallback){
+    const value = $(id).valueAsNumber;
+    return Math.min(max, Math.max(min, Number.isFinite(value) ? value : fallback));
   }
 
-  function applyConfigToUI(cfg){
-    if (!cfg) return;
-
-    const t = cfg.timing || {};
-    if (t.M1_SG != null) ui.tM1SG.value = t.M1_SG;
-    else if (t.M1_G != null) ui.tM1SG.value = t.M1_G;
-    if (t.M1_TG != null) ui.tM1TG.value = t.M1_TG;
-
-    if (t.M1_Y != null) ui.tM1Y.value = t.M1_Y;
-    if (t.M2_G != null) ui.tM2G.value = t.M2_G;
-    if (t.M2_Y != null) ui.tM2Y.value = t.M2_Y;
-    if (t.AR   != null) ui.tAR.value  = t.AR;
-
-    if (cfg.spawn != null) ui.spawn.value = cfg.spawn;
-
-    const p = cfg.ped || {};
-    const setPed = (key, onEl, wEl, cEl) => {
-      if (!p[key]) return;
-      if (p[key].enabled != null) onEl.checked = !!p[key].enabled;
-      if (p[key].WALK    != null) wEl.value = p[key].WALK;
-      if (p[key].CLEAR   != null) cEl.value = p[key].CLEAR;
-    };
-    setPed('LEFT',   ui.pLeftOn,   ui.pLeftWalk,   ui.pLeftClr);
-    setPed('RIGHT',  ui.pRightOn,  ui.pRightWalk,  ui.pRightClr);
-    setPed('BOTTOM', ui.pBottomOn, ui.pBottomWalk, ui.pBottomClr);
-  }
-
-  function resizeCanvasToCSS(){
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
-    const rect = canvas.getBoundingClientRect();
-    const w = Math.max(1, Math.round(rect.width * dpr));
-    const h = Math.max(1, Math.round(rect.height * dpr));
-    if (canvas.width !== w || canvas.height !== h){
-      canvas.width = w; canvas.height = h;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  function settings(){
+    const pedestrians = [];
+    for (const side of ['Left', 'Right', 'Bottom']){
+      if (!$(`p${side}On`).checked) continue;
+      pedestrians.push(
+        { crossing:`ped${side}`, mode:'WALK', seconds:Math.round(bounded(`p${side}Walk`, 3, 60, 10)) },
+        { crossing:`ped${side}`, mode:'CLEAR', seconds:Math.round(bounded(`p${side}Clr`, 2, 30, 6)) },
+      );
     }
-  }
-
-  function clampInt(v,min,max){
-    const n = Math.round(Number(v)||0);
-    return Math.max(min, Math.min(max, n));
-  }
-
-  function getDur(){
     return {
-      M1SG: clampInt(ui.tM1SG.value, 10, 120),
-      M1TG: clampInt(ui.tM1TG.value, 6, 90),
-      M1Y:  clampInt(ui.tM1Y.value,  2, 10),
-      M2G:  clampInt(ui.tM2G.value,  10, 120),
-      M2Y:  clampInt(ui.tM2Y.value,  2, 10),
-      AR:   clampInt(ui.tAR.value,   1, 15),
+      scenario:$('scenario').value, rate:bounded('spawn', 0, 1, 0.35),
+      timing:{
+        M1SG:Math.round(bounded('tM1SG', 10, 120, 26)),
+        M1TG:Math.round(bounded('tM1TG', 6, 90, 28)),
+        M2G:Math.round(bounded('tM2G', 10, 120, 38)),
+        M1Y:Math.round(bounded('tM1Y', 2, 10, 3)),
+        M2Y:Math.round(bounded('tM2Y', 2, 10, 3)),
+        AR:Math.round(bounded('tAR', 1, 15, 2)),
+      },
+      pedestrians,
     };
   }
 
-  // Geometry (T)
-  function geom(){
-    const rect = canvas.getBoundingClientRect();
-    const W = rect.width, H = rect.height;
-
-    const road = {
-      y: Math.round(H*0.38),
-      h: 150,
-      x: Math.round(W*0.52),
-      w: 240,
-    };
-    const inter = {
-      x0: road.x-road.w/2,
-      x1: road.x+road.w/2,
-      y0: road.y-road.h/2,
-      y1: road.y+road.h/2,
-    };
-
-    const lane = {
-      m1_east_y: road.y + 22,
-      m1_west_y: road.y - 22,
-      stem_out_x: [road.x - 48, road.x - 20],
-      stem_in_x:  [road.x + 20, road.x + 48],
-    };
-
-    const stop = {
-      m1_left: inter.x0 - 22,
-      m1_right: inter.x1 + 22,
-      m2_in: inter.y1 + 22,
-    };
-
-    const xwalk = {
-      left:   { x: inter.x0 - 55, y: road.y-road.h/2 + 8, w: 42, h: road.h-16 },
-      right:  { x: inter.x1 + 13, y: road.y-road.h/2 + 8, w: 42, h: road.h-16 },
-      bottom: { x: road.x-road.w/2 + 8, y: inter.y1 + 14, w: road.w-16, h: 42 },
-    };
-
-    return { W,H,road,inter,lane,stop,xwalk };
-  }
-
-  // ===== 右斑馬線 有/無 切換 =====
-  let rightXwalkEnabled = true;
-
-  function setRightXwalk(enabled){
-    rightXwalkEnabled = !!enabled;
-
-    // 勾選框跟著走（但右卡片可能被灰掉）
-    ui.pRightOn.checked = rightXwalkEnabled;
-
-    // 按鈕 active
-    ui.btnRightXwalkOn?.classList.toggle('active', rightXwalkEnabled);
-    ui.btnRightXwalkOff?.classList.toggle('active', !rightXwalkEnabled);
-
-    // 右卡片整塊灰掉 + disable
-    if (ui.rightPedCard){
-      ui.rightPedCard.classList.toggle('disabled', !rightXwalkEnabled);
-    }
-
-    // 立刻更新行人序列與 remaining
-    softApply();
-
-    if (ui.xwalkHint){
-      ui.xwalkHint.textContent = rightXwalkEnabled
-        ? '右斑馬線：目前「有」— 行人序列：左→右→下'
-        : '右斑馬線：目前「無」— 行人序列：左→下（跳過右）';
-    }
-  }
-
-  // Ped sequence (left -> (right optional) -> bottom)
-  let pedSteps = [];
-  let pedIndex = 0;
-
-  function buildPedSteps(){
-    const steps = [];
-    const add = (name, on, walkEl, clrEl) => {
-      if (!on) return;
-      const w = clampInt(walkEl.value, 3, 60);
-      const c = clampInt(clrEl.value, 2, 30);
-      steps.push({ key:`${name}_WALK`, dur:w });
-      steps.push({ key:`${name}_CLEAR`, dur:c });
-    };
-
-    // ✅ 左一定照勾選
-    add('LEFT', ui.pLeftOn.checked, ui.pLeftWalk, ui.pLeftClr);
-
-    // ✅ 右：由 rightXwalkEnabled 決定「是否加入序列」
-    if (rightXwalkEnabled){
-      add('RIGHT', ui.pRightOn.checked, ui.pRightWalk, ui.pRightClr);
-    }
-
-    // ✅ 下照勾選
-    add('BOTTOM', ui.pBottomOn.checked, ui.pBottomWalk, ui.pBottomClr);
-
-    if (steps.length === 0) steps.push({ key:'NONE_CLEAR', dur: 2 });
-    return steps;
-  }
-
-  // ===== Phases =====
-  const PH = {
-    M1S_G:'M1S_G',
-    M1S_Y:'M1S_Y',
-    AR1:'AR1',
-    M1T_G:'M1T_G',
-    M1T_Y:'M1T_Y',
-    AR1B:'AR1B',
-
-    M2_G:'M2_G', M2_Y:'M2_Y', AR2:'AR2',
-    PSEQ:'PSEQ', AR3:'AR3',
-  };
-
-  let phase = PH.M1S_G;
-  let remaining = 0;
-
-  function durationForPhase(ph){
-    const d = getDur();
-    switch(ph){
-      case PH.M1S_G: return d.M1SG;
-      case PH.M1T_G: return d.M1TG;
-      case PH.M1S_Y:
-      case PH.M1T_Y: return d.M1Y;
-      case PH.M2_G:  return d.M2G;
-      case PH.M2_Y:  return d.M2Y;
-      case PH.PSEQ:  return (pedSteps[pedIndex]?.dur ?? d.AR);
-      default:       return d.AR;
-    }
-  }
-
-  function nextPhase(ph){
-    switch(ph){
-      case PH.M1S_G:  return PH.M1S_Y;
-      case PH.M1S_Y:  return PH.AR1;
-      case PH.AR1:    return PH.M1T_G;
-      case PH.M1T_G:  return PH.M1T_Y;
-      case PH.M1T_Y:  return PH.AR1B;
-      case PH.AR1B:   return PH.M2_G;
-
-      case PH.M2_G:   return PH.M2_Y;
-      case PH.M2_Y:   return PH.AR2;
-      case PH.AR2:    return PH.PSEQ;
-
-      case PH.PSEQ:   return PH.AR3;
-      default:        return PH.M1S_G;
-    }
-  }
-
-  function enterPhase(newPhase){
-    phase = newPhase;
-
-    if (phase === PH.PSEQ){
-      pedSteps = buildPedSteps();
-      pedIndex = 0;
-      remaining = pedSteps[pedIndex].dur;
-      return;
-    }
-    remaining = durationForPhase(phase);
-  }
-
-  // ===== Signals =====
-  function activePedStep(){
-    if (phase !== PH.PSEQ) return null;
-    return pedSteps[pedIndex] || { key:'NONE_CLEAR', dur: 0 };
-  }
-
-  function signals(){
-    const all = {
-      m1: SIG.RED,
-      m2: SIG.RED,
-      pedLeft: 'STOP',
-      pedRight: 'STOP',
-      pedBottom: 'STOP',
-      pedMode: 'NONE',
-      pedWhich: 'NONE',
-    };
-
-    if (phase === PH.PSEQ){
-      const step = activePedStep();
-      const s = { ...all };
-      const isWalk = step.key.endsWith('_WALK');
-      const isClear = step.key.endsWith('_CLEAR');
-
-      if (step.key.startsWith('LEFT_')){
-        s.pedLeft = isWalk ? 'WALK' : (isClear ? 'CLEAR' : 'STOP');
-        s.pedWhich = 'LEFT';
-      } else if (step.key.startsWith('RIGHT_')){
-        s.pedRight = isWalk ? 'WALK' : (isClear ? 'CLEAR' : 'STOP');
-        s.pedWhich = 'RIGHT';
-      } else if (step.key.startsWith('BOTTOM_')){
-        s.pedBottom = isWalk ? 'WALK' : (isClear ? 'CLEAR' : 'STOP');
-        s.pedWhich = 'BOTTOM';
-      } else {
-        s.pedWhich = 'NONE';
-      }
-      s.pedMode = isWalk ? 'WALK' : (isClear ? 'CLEAR' : 'NONE');
-      return s;
-    }
-
-    if (phase === PH.M1S_G || phase === PH.M1T_G) return { ...all, m1: SIG.GREEN };
-    if (phase === PH.M1S_Y || phase === PH.M1T_Y) return { ...all, m1: SIG.YELLOW };
-
-    if (phase === PH.M2_G)  return { ...all, m2: SIG.GREEN };
-    if (phase === PH.M2_Y)  return { ...all, m2: SIG.YELLOW };
-
-    return all;
-  }
-
-  // ===== Cars =====
-  const cars = [];
-  const CAR_W = 22, CAR_H = 14;
-
-  function rnd(a,b){ return a + Math.random()*(b-a); }
-
-  function stopLine(car, g){
-    if (car.kind === 'M1L') return g.stop.m1_left;
-    if (car.kind === 'M1R') return g.stop.m1_right;
-    return g.stop.m2_in; // M2
-  }
-
-  function pastStop(car, g){
-    const s = stopLine(car, g);
-    if (car.kind === 'M1L') return car.x > s;
-    if (car.kind === 'M1R') return car.x < s;
-    return car.y < s;
-  }
-
-  function approachingStop(car, g){
-    const s = stopLine(car, g);
-    if (car.kind === 'M1L') return car.x + car.w/2 >= s - 2;
-    if (car.kind === 'M1R') return car.x - car.w/2 <= s + 2;
-    return car.y - car.h/2 <= s + 2;
-  }
-
-  // ✅ 行人衝突：WALK/CLEAR 都只擋「衝突方向」，避免全靜止
-  function pedAllowsCar(car, sig){
-    if (phase !== PH.PSEQ) return true;
-
-    const which = sig.pedWhich;  // LEFT / RIGHT / BOTTOM
-    const mode  = sig.pedMode;   // WALK / CLEAR / NONE
-
-    if (mode === 'NONE') return true;
-
-    if (which === 'LEFT'   && car.kind === 'M1L') return false;
-    if (which === 'RIGHT'  && car.kind === 'M1R') return false;
-    if (which === 'BOTTOM' && car.kind === 'M2')  return false;
-
-    return true;
-  }
-
-  // ===== Auto Mode + 手動早晚按鈕 =====
-  const MODES = {
-    AM:  { name:'早上（右主線左轉40% / 主2右轉30%）', M1_SG: 22, M1_TG: 40, M2_G: 34, spawn: 0.22 },
-    MID: { name:'平峰（均衡）',                         M1_SG: 26, M1_TG: 28, M2_G: 38, spawn: 0.20 },
-    PM2: { name:'晚上（主2右轉40% / 右主線左轉30%）',   M1_SG: 20, M1_TG: 28, M2_G: 55, spawn: 0.22 },
-  };
-
-  let currentAutoMode = 'MID';
-  let modeHoldSec = 0;
-  const MIN_HOLD_SEC = 60;
-  const SWITCH_MARGIN = 3;
-
-  function setModeButtonActive(modeKey){
-    ui.btnMorning?.classList.toggle('active', modeKey === 'AM');
-    ui.btnEvening?.classList.toggle('active', modeKey === 'PM2');
-    if (modeKey === 'MID'){
-      ui.btnMorning?.classList.remove('active');
-      ui.btnEvening?.classList.remove('active');
-    }
-  }
-
-  function syncModeControls(){
-    const autoOn = !!ui.autoMode?.checked;
-    ui.btnMorning && (ui.btnMorning.disabled = autoOn);
-    ui.btnEvening && (ui.btnEvening.disabled = autoOn);
-    if (ui.manualHint){
-      ui.manualHint.textContent = autoOn
-        ? '手動：Auto 開啟中（早上/晚上按鈕已鎖定）'
-        : '手動：按下「早上/晚上」會直接套用（並自動關掉 Auto）。';
-    }
-  }
-
-  function applyMode(modeKey){
-    const m = MODES[modeKey];
-    if (!m) return;
-
-    ui.tM1SG.value = m.M1_SG;
-    ui.tM1TG.value = m.M1_TG;
-    ui.tM2G.value  = m.M2_G;
-    ui.spawn.value = m.spawn;
-
-    // ✅ 行人秒數固定（不強制開關右斑馬線）
-    ui.pLeftOn.checked = true;
-    ui.pLeftWalk.value = 10;
-    ui.pLeftClr.value  = 6;
-
-    ui.pRightWalk.value = 10;
-    ui.pRightClr.value  = 6;
-
-    ui.pBottomOn.checked = true;
-    ui.pBottomWalk.value = 20;
-    ui.pBottomClr.value  = 8;
-
-    softApply();
-
-    currentAutoMode = modeKey;
-    modeHoldSec = 0;
-
-    setModeButtonActive(modeKey);
-    if (ui.autoHint) ui.autoHint.textContent = `Auto：目前模式 ${modeKey}｜${m.name}`;
-  }
-
-  function measureQueues(g){
-    let m1TurnQ = 0, m1StraightQ = 0;
-    let m2Q = 0, m2RightQ = 0, m2LeftQ = 0;
-
-    for (const c of cars){
-      if (pastStop(c, g)) continue;
-
-      if (c.kind === 'M1L' || c.kind === 'M1R'){
-        const s = stopLine(c, g);
-        const dist = (c.kind === 'M1L') ? (s - c.x) : (c.x - s);
-        if (dist < -30) continue;
-        if (dist > 260) continue;
-
-        if (c.route === 'down') m1TurnQ++;
-        else m1StraightQ++;
-      }
-
-      if (c.kind === 'M2'){
-        const s = stopLine(c, g);
-        const dist = (c.y - s);
-        if (dist < -30) continue;
-        if (dist > 260) continue;
-
-        m2Q++;
-        if (c.route === 'toRight') m2RightQ++;
-        else if (c.route === 'toLeft') m2LeftQ++;
-      }
-    }
-
-    return { m1TurnQ, m1StraightQ, m2Q, m2RightQ, m2LeftQ };
-  }
-
-  function chooseModeByQueues(q){
-    const { m1TurnQ, m1StraightQ, m2Q, m2RightQ } = q;
-    if (m2RightQ >= Math.max(m1TurnQ, m1StraightQ) + SWITCH_MARGIN) return 'PM2';
-    if (m1TurnQ >= Math.max(m2Q, m1StraightQ) + SWITCH_MARGIN) return 'AM';
-    return 'MID';
-  }
-
-  function spawnCar(g){
-    const p = Number(ui.spawn.value);
-    if (Math.random() > p) return;
-
-    const sp = rnd(95, 145);
-
-    // ✅ 依目前模式套用早晚比例
-    let base = { m1rLeft: 0.35, m2Right: 0.35, others: 0.30 };
-    if (currentAutoMode === 'AM')  base = { m1rLeft: 0.40, m2Right: 0.30, others: 0.30 };
-    if (currentAutoMode === 'PM2') base = { m1rLeft: 0.30, m2Right: 0.40, others: 0.30 };
-
-    const r = Math.random();
-
-    if (r < base.m1rLeft){
-      cars.push({
-        kind:'M1R',
-        route:'down',
-        x: g.W + 80,
-        y: g.lane.m1_west_y,
-        vx: -sp, vy: 0,
-        w: CAR_W, h: CAR_H,
-        turned: false,
-      });
-      return;
-    }
-
-    if (r < base.m1rLeft + base.m2Right){
-      cars.push({
-        kind:'M2',
-        laneIdx: 1,
-        route: 'toRight',
-        x: g.lane.stem_in_x[1],
-        y: g.H + 90,
-        vx: 0, vy: -sp,
-        w: CAR_H, h: CAR_W,
-        turned: false,
-      });
-      return;
-    }
-
-    const rr = Math.random();
-    if (rr < 0.50){
-      cars.push({
-        kind:'M1R',
-        route:'straight',
-        x: g.W + 80,
-        y: g.lane.m1_west_y,
-        vx: -sp, vy: 0,
-        w: CAR_W, h: CAR_H,
-        turned: false,
-      });
-    } else if (rr < 0.85){
-      cars.push({
-        kind:'M2',
-        laneIdx: 0,
-        route: 'toLeft',
-        x: g.lane.stem_in_x[0],
-        y: g.H + 90,
-        vx: 0, vy: -sp,
-        w: CAR_H, h: CAR_W,
-        turned: false,
-      });
-    } else {
-      const turnDown = (Math.random() < 0.20);
-      cars.push({
-        kind:'M1L',
-        route: turnDown ? 'down' : 'straight',
-        x: -80,
-        y: g.lane.m1_east_y,
-        vx: sp, vy: 0,
-        w: CAR_W, h: CAR_H,
-        turned: false,
-      });
-    }
-  }
-
-  function allowedBySignal(car, sig, g){
-    if (phase === PH.PSEQ){
-      return pedAllowsCar(car, sig);
-    }
-
-    // 主線1
-    if (car.kind === 'M1L' || car.kind === 'M1R'){
-      if (sig.m1 === SIG.YELLOW) return pastStop(car, g);
-      if (sig.m1 !== SIG.GREEN) return false;
-
-      if (phase === PH.M1S_G){
-        if (pastStop(car, g)) return true;
-        return car.route === 'straight';
-      }
-      if (phase === PH.M1T_G){
-        if (pastStop(car, g)) return true;
-        return (car.route === 'down' || car.route === 'straight');
-      }
-      return false;
-    }
-
-    // 主線2
-    if (car.kind === 'M2'){
-      if (sig.m2 === SIG.GREEN) return true;
-      if (sig.m2 === SIG.YELLOW) return pastStop(car, g);
-      return false;
-    }
-
-    return false;
-  }
-
-  // ===== 排隊跟車 =====
-  const SAFE_GAP = 10;
-
-  function laneKey(car){
-    if (car.kind === 'M1L') return 'M1L';
-    if (car.kind === 'M1R') return 'M1R';
-    if (car.kind === 'M2')  return `M2_${car.laneIdx}`;
-    return null;
-  }
-
-  function sCoord(car){
-    if (car.kind === 'M1L') return car.x;
-    if (car.kind === 'M1R') return -car.x;
-    if (car.kind === 'M2')  return -car.y;
-    return 0;
-  }
-
-  function lenAlong(car){
-    if (car.kind === 'M2') return car.h;
-    return car.w;
-  }
-
-  function frontS(car){ return sCoord(car) + lenAlong(car)/2; }
-  function backS(car){  return sCoord(car) - lenAlong(car)/2; }
-
-  function updateCars(dt, sig, g){
-    const slowFactor = 1.0;
-
-    for (const car of cars){
-      car.__needStop =
-        approachingStop(car, g) &&
-        !pastStop(car, g) &&
-        !allowedBySignal(car, sig, g);
-    }
-
-    const lanes = new Map();
-    for (const car of cars){
-      const key = laneKey(car);
-      if (!key) continue;
-
-      if ((car.kind === 'M1L' || car.kind === 'M1R') && Math.abs(car.vx) <= 0.0001) continue;
-      if (car.kind === 'M2' && Math.abs(car.vy) <= 0.0001) continue;
-
-      if (!lanes.has(key)) lanes.set(key, []);
-      lanes.get(key).push(car);
-    }
-
-    for (const arr of lanes.values()){
-      arr.sort((a,b) => sCoord(b) - sCoord(a));
-      for (let i=1; i<arr.length; i++){
-        const leader = arr[i-1];
-        const follower = arr[i];
-        const gap = (sCoord(leader) - lenAlong(leader)/2) - (sCoord(follower) + lenAlong(follower)/2);
-        if (gap < SAFE_GAP){
-          follower.__needStop = true;
-        }
-      }
-    }
-
-    for (const car of cars){
-      if (!car.__needStop){
-        car.x += car.vx * dt * slowFactor;
-        car.y += car.vy * dt * slowFactor;
-      }
-
-      if (!car.turned){
-        // 主線1 往下轉
-        if ((car.kind === 'M1L' || car.kind === 'M1R') && car.route === 'down'){
-          const turnX = g.road.x;
-          if ((car.kind==='M1L' && car.x >= turnX) || (car.kind==='M1R' && car.x <= turnX)){
-            car.turned = true;
-            const sp = Math.abs(car.vx);
-            car.vx = 0; car.vy = sp;
-            car.x = g.lane.stem_out_x[0];
-            car.w = CAR_H; car.h = CAR_W;
-          }
-        }
-
-        // 主線2 轉入主線1
-        if (car.kind === 'M2'){
-          if (car.y <= g.road.y + 10){
-            car.turned = true;
-            const sp = Math.abs(car.vy);
-            car.vy = 0;
-            car.w = CAR_W; car.h = CAR_H;
-
-            if (car.route === 'toLeft'){
-              car.kind = 'M1R';
-              car.route = 'straight';
-              car.vx = -sp;
-              car.y = g.lane.m1_west_y;
-            } else {
-              car.kind = 'M1L';
-              car.route = 'straight';
-              car.vx = sp;
-              car.y = g.lane.m1_east_y;
-            }
-          }
-        }
-      }
-    }
-
-    for (let i=cars.length-1; i>=0; i--){
-      const c = cars[i];
-      if (c.x < -320 || c.x > g.W+320 || c.y < -320 || c.y > g.H+320) cars.splice(i,1);
-    }
-  }
-
-  // ===== Timing tick =====
-  function tick1s(){
-    remaining -= 1;
-    if (remaining > 0) return;
-
-    if (phase === PH.PSEQ){
-      pedIndex += 1;
-      if (pedIndex < pedSteps.length){
-        remaining = pedSteps[pedIndex].dur;
-        return;
-      }
-      enterPhase(PH.AR3);
-      return;
-    }
-
-    const nxt = nextPhase(phase);
-    enterPhase(nxt);
-
-    modeHoldSec += 1;
-
-    if (ui.autoMode?.checked && phase === PH.M1S_G && modeHoldSec >= MIN_HOLD_SEC){
-      const g = geom();
-      const q = measureQueues(g);
-      const want = chooseModeByQueues(q);
-      if (want !== currentAutoMode) applyMode(want);
-    }
-  }
-
-  // ===== Drawing helpers =====
   function roundRect(x,y,w,h,r){
     ctx.beginPath();
     ctx.moveTo(x+r, y);
@@ -1065,7 +429,7 @@
     ctx.strokeRect(g.road.x-g.road.w/2, g.road.y, g.road.w, g.H-g.road.y);
 
     zebra(g.xwalk.left.x, g.xwalk.left.y, g.xwalk.left.w, g.xwalk.left.h, 'vertical');
-    zebra(g.xwalk.right.x, g.xwalk.right.y, g.xwalk.right.w, g.xwalk.right.h, 'vertical');
+    if (comparison.fixed.settings.pedestrians.some(step => step.crossing === 'pedRight')) zebra(g.xwalk.right.x, g.xwalk.right.y, g.xwalk.right.w, g.xwalk.right.h, 'vertical');
     zebra(g.xwalk.bottom.x, g.xwalk.bottom.y, g.xwalk.bottom.w, g.xwalk.bottom.h, 'horizontal');
 
     ctx.strokeStyle='rgba(255,255,255,0.60)'; ctx.lineWidth=4;
@@ -1087,9 +451,9 @@
 
     ctx.fillStyle = 'rgba(232,238,252,0.78)';
     ctx.font = '12px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillText('主線1（左來）單線：直行/右轉(往下)（半重疊＋排隊）', 14, g.road.y + 60);
-    ctx.fillText('主線1（右來）單線：直行/左轉(往下)（半重疊＋排隊）', g.W-420, g.road.y - 52);
-    ctx.fillText('主線2（下方進口）左右轉同時（右轉偏多）', g.road.x - 150, g.H-18);
+    ctx.fillText('主線左方來車', 14, g.road.y + 60);
+    ctx.fillText('主線右方來車', g.W-145, g.road.y - 52);
+    ctx.fillText('支線（下方進口）左右轉', g.road.x - 150, g.H-18);
   }
 
   function lamp(onCol, on){ return on ? onCol : 'rgba(255,255,255,0.12)'; }
@@ -1151,7 +515,7 @@
     ctx.restore();
   }
 
-  function drawSignals(sig, g){
+  function drawSignals(sig, g, remaining){
     draw3Lamp(g.stop.m1_left-14,  g.road.y+g.road.h/2-30, sig.m1);
     draw3Lamp(g.stop.m1_right+14, g.road.y-g.road.h/2+30, sig.m1);
 
@@ -1161,11 +525,11 @@
     drawCountdown(g.road.x - 34, g.road.y - 60, remaining);
 
     drawPedHead(g.xwalk.left.x - 10,  g.road.y - 70, sig.pedLeft);
-    drawPedHead(g.xwalk.right.x + 52, g.road.y + 70, sig.pedRight);
+    if (comparison.fixed.settings.pedestrians.some(step => step.crossing === 'pedRight')) drawPedHead(g.xwalk.right.x + 52, g.road.y + 70, sig.pedRight);
     drawPedHead(g.road.x - 95, g.xwalk.bottom.y + 56, sig.pedBottom);
   }
 
-  function drawCars(){
+  function drawCars(cars){
     for (const car of cars){
       ctx.save();
       ctx.translate(car.x, car.y);
@@ -1181,181 +545,186 @@
       else if (car.route === 'down') ctx.fillStyle = 'rgba(100,240,200,0.95)';
       else ctx.fillStyle = 'rgba(120,200,255,0.95)';
 
-      ctx.fillRect(-car.w/2, -car.h/2, car.w, car.h);
+      const width = 22, height = 14;
+      ctx.fillRect(-width/2, -height/2, width, height);
 
       ctx.fillStyle='rgba(0,0,0,0.35)';
-      ctx.fillRect(-car.w/2 + 4, -car.h/2 + 3, car.w*0.4, car.h-6);
+      ctx.fillRect(-width/2 + 4, -height/2 + 3, width*0.4, height-6);
 
       ctx.fillStyle='rgba(255,80,80,0.8)';
-      ctx.fillRect(car.w/2 - 4, -car.h/2 + 3, 3, car.h-6);
+      ctx.fillRect(width/2 - 4, -height/2 + 3, 3, height-6);
 
       ctx.restore();
     }
   }
 
-  function phaseLabel(sig){
+  function phaseLabel(phase, sig){
     if (phase === PH.PSEQ){
-      return [`行人：${sig.pedWhich} ${sig.pedMode}`, sig.pedMode==='WALK' ? 'green' : 'yellow'];
+      const crossings = { pedLeft:'左側', pedRight:'右側', pedBottom:'下方' };
+      const active = Object.keys(crossings).find(key => sig[key] !== 'STOP');
+      return [`${crossings[active]}行人 ${sig[active] === 'WALK' ? '通行' : '清空'}`, sig[active] === 'WALK' ? 'green' : 'yellow'];
     }
     switch(phase){
-      case PH.M1S_G: return ['主線1 直行綠（只放直行）','green'];
-      case PH.M1T_G: return ['主線1 轉彎綠（半重疊：直行+轉彎）','green'];
-      case PH.M1S_Y: return ['主線1 黃（直行段）','yellow'];
-      case PH.M1T_Y: return ['主線1 黃（轉彎段）','yellow'];
-      case PH.M2_G:  return ['主線2 混放綠（左右轉同時）','green'];
-      case PH.M2_Y:  return ['主線2 黃','yellow'];
-      default:       return ['全紅（AR）','red'];
+      case PH.M1S_G: return ['主線直行綠','green'];
+      case PH.M1T_G: return ['主線直行與轉彎綠','green'];
+      case PH.M1S_Y: return ['主線黃燈（直行段）','yellow'];
+      case PH.M1T_Y: return ['主線黃燈（轉彎段）','yellow'];
+      case PH.M2_G:  return ['支線左右轉綠','green'];
+      case PH.M2_Y:  return ['支線黃燈','yellow'];
+      default:       return ['全紅緩衝','red'];
     }
   }
 
-  function updateUI(sig){
-    const [txt, color] = phaseLabel(sig);
-    ui.phaseText.textContent = 'Phase：' + txt;
-    ui.phaseDot.className = 'dot ' + color;
 
-    ui.sigM1.textContent = sig.m1;
-    ui.sigM2.textContent = sig.m2;
-    ui.sigPed.textContent = `L:${sig.pedLeft} R:${sig.pedRight} B:${sig.pedBottom} (${sig.pedWhich}-${sig.pedMode})`;
-    ui.count.textContent = remaining;
 
-    if (ui.qText){
-      const g = geom();
-      const q = measureQueues(g);
-      ui.qText.textContent = `M1T:${q.m1TurnQ} M1S:${q.m1StraightQ} M2R:${q.m2RightQ} (M2:${q.m2Q})`;
+  function renderResults(){
+    const { fixed, adaptive, seconds, done } = comparison;
+    const fixedMetrics = metrics(fixed);
+    const adaptiveMetrics = metrics(adaptive);
+    for (const row of metricRows){
+      const a = Number(fixedMetrics[row.key].toFixed(row.digits));
+      const b = Number(adaptiveMetrics[row.key].toFixed(row.digits));
+      const difference = Number((adaptiveMetrics[row.key] - fixedMetrics[row.key]).toFixed(row.digits));
+      row.fixed.textContent = a.toFixed(row.digits);
+      row.adaptive.textContent = b.toFixed(row.digits);
+      row.difference.textContent = (difference > 0 ? '+' : '') + difference.toFixed(row.digits);
+      row.difference.className = difference === 0 ? '' : (difference < 0) === row.lower ? 'improved' : 'worsened';
+    }
+
+    $('clock').textContent = `${Math.floor(seconds)} / ${DURATION} 秒 · 到車 ${fixed.arrived} 輛`;
+    if (done){
+      const gap = Number((fixedMetrics.mean - adaptiveMetrics.mean).toFixed(1));
+      const percent = fixedMetrics.mean ? Math.round((fixedMetrics.mean - adaptiveMetrics.mean) / fixedMetrics.mean * 100) : 0;
+      $('result').textContent = gap === 0 ? '5 分鐘結果｜平均停等相同' :
+        `5 分鐘結果｜平均${gap > 0 ? '少' : '多'}等 ${Math.abs(gap).toFixed(1)} 秒${percent ? `（${Math.abs(percent)}%）` : ''}`;
+      $('result').className = 'result ' + (gap > 0 ? 'improved' : gap < 0 ? 'worsened' : '');
+    }
+
+    $('decision').textContent = `程式調整 ${adaptive.interventions} 次`;
+    if (lastUpdate !== adaptive.decisions[0]){
+      lastUpdate = adaptive.decisions[0];
+      const items = adaptive.decisions.map(({ second, message }) => {
+        const item = document.createElement('li');
+        item.textContent = `第 ${second} 秒｜${message}`;
+        return item;
+      });
+      $('decisionLog').replaceChildren(...items);
     }
   }
 
-  // Controls / Loop
-  let running = true;
-  let acc = 0;
-  let last = performance.now();
-  let spawnAcc = 0;
-
-  function softApply(){
-    if (phase === PH.PSEQ){
-      pedSteps = buildPedSteps();
-      pedIndex = Math.min(pedIndex, Math.max(0, pedSteps.length-1));
-      remaining = Math.min(remaining, pedSteps[pedIndex]?.dur ?? remaining);
-      return;
-    }
-    remaining = Math.min(remaining, durationForPhase(phase));
+  function syncControls(){
+    $('toggle').textContent = running ? '暫停' : '繼續';
+    $('toggle').disabled = comparison.done;
+    $('finish').disabled = comparison.done;
   }
 
-  function applyConfigAndNormalize(cfg){
-    applyConfigToUI(cfg);
-
-    // ✅ 行人秒數固定
-    ui.pLeftOn.checked = true;  ui.pLeftWalk.value = 10; ui.pLeftClr.value = 6;
-    ui.pRightWalk.value = 10;   ui.pRightClr.value = 6;
-    ui.pBottomOn.checked = true;ui.pBottomWalk.value = 20;ui.pBottomClr.value = 8;
-
-    softApply();
+  function restart(){
+    comparison = makeComparison(settings(), g);
+    accumulator = 0;
+    running = true;
+    $('result').textContent = '模擬進行中';
+    $('result').className = 'result';
+    const right = $('pRightOn').checked;
+    $('btnRightXwalkOn').classList.toggle('active', right);
+    $('btnRightXwalkOff').classList.toggle('active', !right);
+    $('btnRightXwalkOn').setAttribute('aria-pressed', right);
+    $('btnRightXwalkOff').setAttribute('aria-pressed', !right);
+    $('pRightWalk').disabled = $('pRightClr').disabled = !right;
+    syncControls();
+    renderResults();
   }
 
-  // ===== 事件：參數調整 =====
-  for (const el of [
-    ui.tM1SG, ui.tM1TG, ui.tM1Y, ui.tM2G, ui.tM2Y, ui.tAR, ui.spawn,
-    ui.pLeftOn, ui.pBottomOn,
-    ui.pLeftWalk, ui.pLeftClr, ui.pRightWalk, ui.pRightClr, ui.pBottomWalk, ui.pBottomClr,
-    ui.autoMode
-  ]) el.addEventListener('change', softApply);
-
-  ui.autoMode?.addEventListener('change', () => {
-    if (ui.autoMode.checked){
-      setModeButtonActive(currentAutoMode);
+  function setView(mode){
+    view = mode;
+    for (const [id, active] of [['showFixed', mode === 'fixed'], ['showAdaptive', mode === 'adaptive']]){
+      $(id).classList.toggle('active', active);
+      $(id).setAttribute('aria-pressed', active);
     }
-    syncModeControls();
-  });
+  }
 
-  // ✅ 手動早晚：按下就套用並關 Auto
-  ui.btnMorning?.addEventListener('click', () => {
-    ui.autoMode.checked = false;
-    applyMode('AM');
-    syncModeControls();
-  });
-  ui.btnEvening?.addEventListener('click', () => {
-    ui.autoMode.checked = false;
-    applyMode('PM2');
-    syncModeControls();
-  });
+  function finish(){
+    while (!comparison.done) comparison.advance();
+    running = false;
+    syncControls();
+    renderResults();
+  }
 
-  // ✅ 右斑馬線 有/無：一鍵切換
-  ui.btnRightXwalkOn?.addEventListener('click', () => setRightXwalk(true));
-  ui.btnRightXwalkOff?.addEventListener('click', () => setRightXwalk(false));
+  function selectScenario(){
+    const { rate, hint } = scenarios[$('scenario').value];
+    $('scenarioHint').textContent = hint;
+    $('spawn').value = rate.toFixed(2);
+    restart();
+  }
 
-  // （右卡片灰掉時會禁用互動，所以這個不會跟按鈕打架）
-  ui.pRightOn?.addEventListener('change', () => setRightXwalk(ui.pRightOn.checked));
-
-  ui.toggle.addEventListener('click', () => {
-    running = !running;
-    ui.toggle.textContent = running ? '暫停' : '繼續';
-  });
-
-  ui.reset.addEventListener('click', () => {
-    cars.length = 0;
-    pedSteps = buildPedSteps(); pedIndex = 0;
-    enterPhase(PH.M1S_G);
-    modeHoldSec = 0;
-    spawnAcc = 0;
-  });
-
+  const frameSeconds = 1 / STEPS_PER_SECOND;
   function step(now){
-    resizeCanvasToCSS();
-    const g = geom();
-    const dt = Math.min(0.05, (now-last)/1000);
+    const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-
+    const second = Math.floor(comparison.seconds);
     if (running){
-      acc += dt;
-      while (acc >= 1){ acc -= 1; tick1s(); }
-
-      spawnAcc += dt;
-      while (spawnAcc >= 1){
-        spawnAcc -= 1;
-        spawnCar(g);
+      accumulator += dt * Number($('speed').value);
+      while (accumulator >= frameSeconds && !comparison.done){
+        comparison.advance();
+        accumulator -= frameSeconds;
       }
+      if (comparison.done){
+        running = false;
+        syncControls();
+      }
+      if (comparison.done || second !== Math.floor(comparison.seconds)) renderResults();
     }
 
-    const sig = signals();
-    if (running) updateCars(dt, sig, g);
-
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    if (canvas.width !== width || canvas.height !== height){
+      canvas.width = width;
+      canvas.height = height;
+    }
+    ctx.setTransform(width / g.W, 0, 0, height / g.H, 0, 0);
+    const run = comparison[view];
+    const sig = signals(run);
+    const [phase, color] = phaseLabel(run.phase, sig);
+    $('phaseText').textContent = phase;
+    $('phaseDot').className = 'dot ' + color;
+    $('count').textContent = `${run.remaining} 秒`;
     drawRoad(g);
-    drawSignals(sig, g);
-    drawCars();
-    updateUI(sig);
-
+    drawSignals(sig, g, run.remaining);
+    drawCars(run.cars);
     requestAnimationFrame(step);
   }
 
-  // ===== start =====
-  (async function init(){
-    try{
-      const cfg = await loadConfig();
-      applyConfigAndNormalize(cfg);
-    }catch(e){
-      console.warn('⚠️ Using default UI values (config not loaded):', e);
+  $('scenario').addEventListener('change', selectScenario);
+  $('showFixed').addEventListener('click', () => setView('fixed'));
+  $('showAdaptive').addEventListener('click', () => setView('adaptive'));
+  $('reset').addEventListener('click', restart);
+  $('finish').addEventListener('click', finish);
+  $('toggle').addEventListener('click', () => {
+    running = !running;
+    syncControls();
+  });
+  $('btnRightXwalkOn').addEventListener('click', () => { $('pRightOn').checked = true; restart(); });
+  $('btnRightXwalkOff').addEventListener('click', () => { $('pRightOn').checked = false; restart(); });
+  for (const el of document.querySelectorAll('details input')) el.addEventListener('change', restart);
+
+  async function start(){
+    try {
+      const response = await fetch('./config/intersection_I001.json');
+      if (response.ok){
+        const { timing } = await response.json();
+        for (const [key, id] of [['M1_Y', 'tM1Y'], ['M2_Y', 'tM2Y'], ['AR', 'tAR']]){
+          if (Number.isFinite(timing?.[key])) $(id).value = timing[key];
+        }
+      }
+    } catch (error) {
+      console.warn('使用頁面預設緩衝秒數。', error);
     }
-
-    // ✅ 行人秒數固定（再保險一次）
-    ui.pLeftOn.checked = true;  ui.pLeftWalk.value = 10; ui.pLeftClr.value = 6;
-    ui.pRightWalk.value = 10;   ui.pRightClr.value = 6;
-    ui.pBottomOn.checked = true;ui.pBottomWalk.value = 20;ui.pBottomClr.value = 8;
-
-    // ✅ 預設：平峰
-    applyMode('MID');
-
-    // ✅ 預設：有右斑馬線（你要預設無就改 false）
-    setRightXwalk(true);
-
-    pedSteps = buildPedSteps();
-    pedIndex = 0;
-
-    enterPhase(PH.M1S_G);
-    syncModeControls();
-
+    selectScenario();
+    setView('fixed');
     requestAnimationFrame(step);
-    window.addEventListener('resize', () => resizeCanvasToCSS());
-  })();
+  }
+
+  start();
 })();
 </script>
 </body>
