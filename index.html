@@ -123,20 +123,27 @@
       padding: 8px 12px 0;
     }
     .approach-count {
-      display: flex;
-      align-items: baseline;
-      gap: 6px;
-      padding: 3px 8px;
+      display: grid;
+      gap: 2px;
+      padding: 5px 8px;
       border: 1px solid var(--line);
       border-radius: 7px;
       color: var(--muted);
       font-size: 12px;
-      white-space: nowrap;
     }
-    .approach-count strong {
-      color: var(--text);
-      font-size: 14px;
-      font-variant-numeric: tabular-nums;
+    .approach-count h3 { margin: 0; color: var(--text); font-size: 12px; }
+    .approach-modes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 6px;
+      margin: 0;
+    }
+    .approach-modes div { display: flex; align-items: baseline; gap: 4px; padding: 0 4px; border-radius: 4px; }
+    .approach-modes dd { margin: 0; color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+    .approach-counts[data-view="fixed"] .fixed-count,
+    .approach-counts[data-view="adaptive"] .adaptive-count { background: #193d39; color: #a5f6db; }
+    @media (max-width: 380px) {
+      .approach-modes { flex-direction: column; }
     }
     canvas {
       display: block;
@@ -259,9 +266,21 @@
         <span id="clock" class="clock">0 / 300 秒</span>
       </div>
       <div class="road-frame">
-        <div class="approach-counts" role="group" aria-label="主線尚未放行車輛">
-          <div class="approach-count"><span>主線左方</span><strong><span id="leftMainCount">0</span> 輛</strong></div>
-          <div class="approach-count"><span>主線右方</span><strong><span id="rightMainCount">0</span> 輛</strong></div>
+        <div class="approach-counts" id="approachCounts" data-view="fixed" role="group" aria-label="同一秒的主線待放行車數">
+          <div class="approach-count">
+            <h3>主線左方待放行</h3>
+            <dl class="approach-modes">
+              <div class="fixed-count"><dt>固定</dt><dd><span id="leftFixedCount">0</span> 輛</dd></div>
+              <div class="adaptive-count"><dt>疏導</dt><dd><span id="leftAdaptiveCount">0</span> 輛</dd></div>
+            </dl>
+          </div>
+          <div class="approach-count">
+            <h3>主線右方待放行</h3>
+            <dl class="approach-modes">
+              <div class="fixed-count"><dt>固定</dt><dd><span id="rightFixedCount">0</span> 輛</dd></div>
+              <div class="adaptive-count"><dt>疏導</dt><dd><span id="rightAdaptiveCount">0</span> 輛</dd></div>
+            </dl>
+          </div>
         </div>
         <canvas id="c" role="img" aria-label="紅綠燈與車流的 T 字路口模擬"></canvas>
       </div>
@@ -296,7 +315,7 @@
           <h3>程式何時調整號誌</h3>
           <p>固定模式預設為主線直行 26 秒、主線直行與轉彎 28 秒、支線 38 秒。程式疏導每秒檢查各車道的近車。達最短綠燈後，若連續 2 秒沒有可放行的近車，就提早換燈。若仍有近車，最多可比固定配時多給 12 秒，綠燈上限為 120 秒。兩套模式共用黃燈、全紅及行人時段的規則。</p>
           <h3>怎麼讀結果</h3>
-          <p>路口圖上方分別顯示主線左、右來向的待放行車數，包含接近停止線和在畫面外等候的車。車數跟著目前選擇的號誌畫面更新。</p>
+          <p>路口圖上方同時顯示固定秒數與程式疏導的主線待放行車數，包含接近停止線和在畫面外等候的車。底色標示目前的路口畫面。</p>
           <p>平均停等包含還在等和零停等的車。「已放行」是獲准越過停止位置的車。預設車潮情境中，111 輛車的平均停等由 31.0 秒降至 24.9 秒，多放行 12 輛，支線平均則多等約 1.7 秒。切換情境後，結果會隨車流與配時改變。</p>
         </div>
       </details>
@@ -386,8 +405,6 @@
   const $ = id => document.getElementById(id);
   const canvas = $('c');
   const ctx = canvas.getContext('2d');
-  const leftMainCount = $('leftMainCount');
-  const rightMainCount = $('rightMainCount');
   const g = makeGeometry();
   const scenarios = {
     surge: { rate:0.35, hint:'前 45 秒以右側轉彎車潮為主，接著減少來車。' },
@@ -640,6 +657,12 @@
     const { fixed, adaptive, seconds, done } = comparison;
     const fixedMetrics = metrics(fixed);
     const adaptiveMetrics = metrics(adaptive);
+    const fixedQueues = mainlineQueues(fixed);
+    const adaptiveQueues = mainlineQueues(adaptive);
+    $('leftFixedCount').textContent = fixedQueues.left;
+    $('leftAdaptiveCount').textContent = adaptiveQueues.left;
+    $('rightFixedCount').textContent = fixedQueues.right;
+    $('rightAdaptiveCount').textContent = adaptiveQueues.right;
     for (const row of metricRows){
       const a = Number(fixedMetrics[row.key].toFixed(row.digits));
       const b = Number(adaptiveMetrics[row.key].toFixed(row.digits));
@@ -699,6 +722,7 @@
 
   function setView(mode){
     view = mode;
+    $('approachCounts').setAttribute('data-view', mode);
     for (const [id, active] of [['showFixed', mode === 'fixed'], ['showAdaptive', mode === 'adaptive']]){
       $(id).classList.toggle('active', active);
       $(id).setAttribute('aria-pressed', active);
@@ -754,9 +778,6 @@
     const offsetY = (height - cameraHeight * scale) / 2 - cameraTop * scale;
     ctx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
     const run = comparison[view];
-    const { left, right } = mainlineQueues(run);
-    if (leftMainCount.textContent !== String(left)) leftMainCount.textContent = left;
-    if (rightMainCount.textContent !== String(right)) rightMainCount.textContent = right;
     const sig = signals(run);
     const [phase, color] = phaseLabel(run.phase, sig);
     $('phaseText').textContent = phase;
