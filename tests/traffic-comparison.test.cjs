@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { makeComparison, makeGeometry, signals, metrics, PH, stillClearing } =
+const { makeComparison, makeGeometry, signals, metrics, mainlineQueues, PH, stillClearing } =
   require('../src/traffic-comparison.js');
 
 const geometry = makeGeometry();
@@ -49,6 +49,16 @@ function simulate(scenario, rate, overrides = {}){
   assert.equal(comparison.seconds, 300);
   return result;
 }
+
+assert.deepEqual(mainlineQueues({
+  pending: { M1L:[{}], M1R:[{}, {}] },
+  cars: [
+    { lane:'M1L', admitted:false },
+    { lane:'M1L', admitted:true },
+    { lane:'M1R', admitted:false },
+    { lane:'M2_1', admitted:false },
+  ],
+}), { left:2, right:3 });
 
 const rush = simulate('surge', 0.35);
 assert(rush.adaptive.mean <= rush.fixed.mean - 5);

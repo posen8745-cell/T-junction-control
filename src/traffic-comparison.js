@@ -351,6 +351,17 @@
     };
   }
 
+  function mainlineQueues(run) {
+    let left = run.pending.M1L.length;
+    let right = run.pending.M1R.length;
+    for (const car of run.cars){
+      if (car.admitted) continue;
+      if (car.lane === 'M1L') left++;
+      if (car.lane === 'M1R') right++;
+    }
+    return { left, right };
+  }
+
   function metrics(run) {
     const average = (wait, count) => count ? wait / STEPS_PER_SECOND / count : 0;
     return {
@@ -360,7 +371,7 @@
     };
   }
 
-  const api = { PH, STEPS_PER_SECOND, DURATION, makeComparison, makeGeometry, signals, metrics, stillClearing };
+  const api = { PH, STEPS_PER_SECOND, DURATION, makeComparison, makeGeometry, signals, metrics, mainlineQueues, stillClearing };
   if (typeof module !== 'undefined') module.exports = api;
   else window.TrafficComparison = api;
 })();

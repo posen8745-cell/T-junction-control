@@ -116,10 +116,32 @@
       background: var(--deep);
       border-block: 1px solid var(--line);
     }
+    .approach-counts {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 12px 0;
+    }
+    .approach-count {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 3px 8px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .approach-count strong {
+      color: var(--text);
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
     canvas {
       display: block;
       width: 100%;
-      height: clamp(260px, calc(100svh - 252px), 530px);
+      height: clamp(260px, calc(100svh - 290px), 530px);
     }
     .road-status { border-bottom: 1px solid var(--line); }
     .phase { display: flex; align-items: center; gap: 7px; font-weight: 650; }
@@ -161,6 +183,7 @@
     .settings > .tiny { margin: 8px 0; }
     .guide h3 { margin: 12px 0 3px; font-size: 13px; }
     .guide p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .guide p + p { margin-top: 6px; }
     .row, .checkrow {
       display: flex;
       align-items: center;
@@ -236,6 +259,10 @@
         <span id="clock" class="clock">0 / 300 秒</span>
       </div>
       <div class="road-frame">
+        <div class="approach-counts" role="group" aria-label="主線尚未放行車輛">
+          <div class="approach-count"><span>主線左方</span><strong><span id="leftMainCount">0</span> 輛</strong></div>
+          <div class="approach-count"><span>主線右方</span><strong><span id="rightMainCount">0</span> 輛</strong></div>
+        </div>
         <canvas id="c" role="img" aria-label="紅綠燈與車流的 T 字路口模擬"></canvas>
       </div>
       <div class="road-status">
@@ -269,6 +296,7 @@
           <h3>程式何時調整號誌</h3>
           <p>固定模式預設為主線直行 26 秒、主線直行與轉彎 28 秒、支線 38 秒。程式疏導每秒檢查各車道的近車。達最短綠燈後，若連續 2 秒沒有可放行的近車，就提早換燈。若仍有近車，最多可比固定配時多給 12 秒，綠燈上限為 120 秒。兩套模式共用黃燈、全紅及行人時段的規則。</p>
           <h3>怎麼讀結果</h3>
+          <p>路口圖上方分別顯示主線左、右來向的待放行車數，包含接近停止線和在畫面外等候的車。車數跟著目前選擇的號誌畫面更新。</p>
           <p>平均停等包含還在等和零停等的車。「已放行」是獲准越過停止位置的車。預設車潮情境中，111 輛車的平均停等由 31.0 秒降至 24.9 秒，多放行 12 輛，支線平均則多等約 1.7 秒。切換情境後，結果會隨車流與配時改變。</p>
         </div>
       </details>
@@ -351,13 +379,15 @@
     </div>
   </main>
 
-<script src="./src/traffic-comparison.js"></script>
+<script src="./src/traffic-comparison.js?v=mainline-counts"></script>
 <script>
 (() => {
-  const { PH, STEPS_PER_SECOND, DURATION, makeComparison, makeGeometry, signals, metrics } = window.TrafficComparison;
+  const { PH, STEPS_PER_SECOND, DURATION, makeComparison, makeGeometry, signals, metrics, mainlineQueues } = window.TrafficComparison;
   const $ = id => document.getElementById(id);
   const canvas = $('c');
   const ctx = canvas.getContext('2d');
+  const leftMainCount = $('leftMainCount');
+  const rightMainCount = $('rightMainCount');
   const g = makeGeometry();
   const scenarios = {
     surge: { rate:0.35, hint:'前 45 秒以右側轉彎車潮為主，接著減少來車。' },
@@ -492,8 +522,6 @@
 
     ctx.fillStyle = 'rgba(232,238,252,0.78)';
     ctx.font = '15px system-ui, Microsoft JhengHei, sans-serif';
-    ctx.fillText('主線左方來車', 14, g.road.y + 60);
-    ctx.fillText('主線右方來車', g.W-136, g.road.y - 52);
     ctx.fillText('支線（下方進口）左右轉', g.road.x - 150, g.H-18);
   }
 
@@ -726,6 +754,9 @@
     const offsetY = (height - cameraHeight * scale) / 2 - cameraTop * scale;
     ctx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
     const run = comparison[view];
+    const { left, right } = mainlineQueues(run);
+    if (leftMainCount.textContent !== String(left)) leftMainCount.textContent = left;
+    if (rightMainCount.textContent !== String(right)) rightMainCount.textContent = right;
     const sig = signals(run);
     const [phase, color] = phaseLabel(run.phase, sig);
     $('phaseText').textContent = phase;
