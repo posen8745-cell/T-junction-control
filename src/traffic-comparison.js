@@ -21,6 +21,8 @@
   const STOP_OFFSET = CAR_LENGTH / 2 + 2;
   const STEPS_PER_SECOND = 20;
   const DURATION = 300;
+  const MORNING_DURATION = 600;
+  const MORNING_PEAK_SECONDS = 360;
   const STOP = { m1:'RED', m2:'RED', pedLeft:'STOP', pedRight:'STOP', pedBottom:'STOP' };
 
   function makeGeometry(){
@@ -58,22 +60,31 @@
 
 
 
-  function arrivals(scenario, rate) {
+  function arrivals(scenario, rate, duration) {
     let seed = 8312026;
     const random = () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed / 4294967296;
     };
-    const schedule = Array.from({ length: DURATION }, () => []);
-    for (let second = 0; second < DURATION; second++){
+    const schedule = Array.from({ length: duration }, () => []);
+    if (scenario === 'morning' && rate > 0){
+      for (let car = 0; car < 40; car++){
+        schedule[0].push({ lane:'M1R', route:car % 4 === 3 ? 'straight' : 'down', speed:120 });
+      }
+    }
+    for (let second = 0; second < duration; second++){
       const probability = random();
       const choice = random();
       const speed = 95 + random() * 50;
       let mainTurn = 0.35;
       let stemRight = 0.35;
-      if (scenario === 'morning') { mainTurn = 0.40; stemRight = 0.30; }
       if (scenario === 'evening') { mainTurn = 0.30; stemRight = 0.40; }
       let limit = rate;
+      if (scenario === 'morning'){
+        mainTurn = 0.72;
+        stemRight = 0.07;
+        limit = Math.min(1, rate * (second < MORNING_PEAK_SECONDS ? 1.4 : 0.5));
+      }
       if (scenario === 'surge'){
         const mainPeak = second < 45;
         if (mainPeak) {
@@ -326,15 +337,16 @@
   }
 
   function makeComparison(settings, geometry) {
-    const schedule = arrivals(settings.scenario, settings.rate);
+    const duration = settings.scenario === 'morning' ? MORNING_DURATION : DURATION;
+    const schedule = arrivals(settings.scenario, settings.rate, duration);
     const fixed = createRun(false, settings);
     const adaptive = createRun(true, settings);
     const runs = [fixed, adaptive];
     let frame = 0;
     return {
-      fixed, adaptive,
+      fixed, adaptive, duration,
       get seconds(){ return frame / STEPS_PER_SECOND; },
-      get done(){ return frame >= DURATION * STEPS_PER_SECOND; },
+      get done(){ return frame >= duration * STEPS_PER_SECOND; },
       advance(){
         if (this.done) return;
         if (frame % STEPS_PER_SECOND === 0){
@@ -371,7 +383,7 @@
     };
   }
 
-  const api = { PH, STEPS_PER_SECOND, DURATION, makeComparison, makeGeometry, signals, metrics, mainlineQueues, stillClearing };
+  const api = { PH, STEPS_PER_SECOND, DURATION, MORNING_PEAK_SECONDS, makeComparison, makeGeometry, signals, metrics, mainlineQueues, stillClearing };
   if (typeof module !== 'undefined') module.exports = api;
   else window.TrafficComparison = api;
 })();

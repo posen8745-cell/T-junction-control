@@ -16,12 +16,16 @@ const timing = { M1SG:26, M1TG:28, M2G:38, M1Y:3, M2Y:3, AR:2 };
 function simulate(scenario, rate, overrides = {}){
   const comparison = makeComparison({ scenario, rate, timing, pedestrians, ...overrides }, geometry);
   const runs = [comparison.fixed, comparison.adaptive];
+  let rightQueuesAtPeak;
   while (!comparison.done){
     const previous = runs.map(run => ({
       phase: run.phase, pedIndex: run.pedIndex, remaining: run.remaining,
       passed: run.passed, signal: signals(run),
     }));
     comparison.advance();
+    if (scenario === 'morning' && comparison.seconds === 360){
+      rightQueuesAtPeak = runs.map(run => mainlineQueues(run).right);
+    }
     assert.equal(runs[0].arrived, runs[1].arrived);
     assert.equal(runs[0].mainArrived, runs[1].mainArrived);
     for (const [index, run] of runs.entries()){
@@ -40,13 +44,13 @@ function simulate(scenario, rate, overrides = {}){
       }
     }
   }
-  assert.equal(comparison.seconds, 300);
+  assert.equal(comparison.seconds, scenario === 'morning' ? 600 : 300);
   const result = {
     arrivals: runs[0].arrived, fixed: metrics(runs[0]), adaptive: metrics(runs[1]),
-    decisions: runs[1].interventions,
+    decisions: runs[1].interventions, rightQueuesAtPeak,
   };
   comparison.advance();
-  assert.equal(comparison.seconds, 300);
+  assert.equal(comparison.seconds, scenario === 'morning' ? 600 : 300);
   return result;
 }
 
@@ -73,7 +77,12 @@ assert(balanced.adaptive.mean < balanced.fixed.mean);
 console.log('平峰，5 分鐘：', balanced);
 
 assert.equal(simulate('balanced', 0).arrivals, 0);
-simulate('morning', 0.22);
+assert.equal(simulate('morning', 0).arrivals, 0);
+const morning = simulate('morning', 0.65);
+assert.deepEqual(morning.rightQueuesAtPeak, [123, 15]);
+assert(morning.adaptive.mean < morning.fixed.mean);
+assert(morning.adaptive.passed > morning.fixed.passed);
+console.log('早上主線右方壅塞，10 分鐘：', morning);
 simulate('evening', 0.22);
 simulate('surge', 1);
 simulate('surge', 1, { timing:{ M1SG:10, M1TG:6, M2G:10, M1Y:2, M2Y:2, AR:1 }, pedestrians:[] });

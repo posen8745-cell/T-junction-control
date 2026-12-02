@@ -112,6 +112,8 @@
     .view-switch .modeBtn.active { border-color: #42776d; }
     .clock, .mono, table { font-variant-numeric: tabular-nums; }
     .clock { font-size: 13px; }
+    .road-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+    .road-tools button { min-height: 30px; font-size: 12px; color: var(--muted); }
     .road-frame {
       background: var(--deep);
       border-block: 1px solid var(--line);
@@ -239,20 +241,20 @@
         <div class="field scenario-field">
           <label for="scenario">車流情境</label>
           <select id="scenario">
+            <option value="morning" selected>早上主線右方壅塞</option>
             <option value="surge">主線車潮突然增加</option>
             <option value="balanced">平峰車流</option>
-            <option value="morning">早上車流</option>
             <option value="evening">晚上車流</option>
           </select>
         </div>
         <div class="field">
           <label for="speed">速度</label>
-          <select id="speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="10">10×</option></select>
+          <select id="speed"><option value="1" selected>1×</option><option value="4">4×</option><option value="10">10×</option></select>
         </div>
         <div class="actions">
           <button id="toggle">暫停</button>
           <button id="reset">重新模擬</button>
-          <button class="primary" id="finish">查看 5 分鐘結果</button>
+          <button class="primary" id="finish">查看 10 分鐘結果</button>
         </div>
       </div>
     </header>
@@ -263,7 +265,10 @@
           <button class="modeBtn" id="showFixed" aria-pressed="true">固定秒數</button>
           <button class="modeBtn" id="showAdaptive" aria-pressed="false">程式疏導</button>
         </div>
-        <span id="clock" class="clock">0 / 300 秒</span>
+        <div class="road-tools">
+          <button id="morningPeak">看 07:06 車潮</button>
+          <span id="clock" class="clock">07:00:00 · 0 / 600 秒</span>
+        </div>
       </div>
       <div class="road-frame">
         <div class="approach-counts" id="approachCounts" data-view="fixed" role="group" aria-label="同一秒的主線待放行車數">
@@ -311,12 +316,14 @@
         <summary>操作與結果說明</summary>
         <div class="guide-content">
           <h3>怎麼操作</h3>
-          <p>選擇車流情境後，固定秒數與程式疏導會同步模擬，使用相同的來車時間、路線與車速。切換按鈕可看同一時刻的兩個路口。按「查看 5 分鐘結果」可直接完成比較。</p>
+          <p>選擇車流情境後，固定秒數與程式疏導會同步模擬，使用相同的來車時間、路線與車速。切換按鈕可看同一時刻的兩個路口。按「查看結果」可直接跑到該情境結束，早上情境也可跳到 07:06。</p>
           <h3>程式何時調整號誌</h3>
           <p>固定模式預設為主線直行 26 秒、主線直行與轉彎 28 秒、支線 38 秒。程式疏導每秒檢查各車道的近車。達最短綠燈後，若連續 2 秒沒有可放行的近車，就提早換燈。若仍有近車，最多可比固定配時多給 12 秒，綠燈上限為 120 秒。兩套模式共用黃燈、全紅及行人時段的規則。</p>
           <h3>怎麼讀結果</h3>
           <p>路口圖上方同時顯示固定秒數與程式疏導的主線待放行車數，包含接近停止線和在畫面外等候的車。底色標示目前的路口畫面。</p>
-          <p>平均停等包含還在等和零停等的車。「已放行」是獲准越過停止位置的車。預設車潮情境中，111 輛車的平均停等由 31.0 秒降至 24.9 秒，多放行 12 輛，支線平均則多等約 1.7 秒。切換情境後，結果會隨車流與配時改變。</p>
+          <p>平均停等包含還在等和零停等的車。「已放行」是獲准越過停止位置的車。</p>
+          <p>早上情境假設每輛排隊車佔約 7.5 公尺，以 40 輛作為 300 公尺的初始車隊。到 07:06，預設設定下主線右方待放行車數為固定 123 輛、疏導 15 輛，數字包含畫面外的車。左轉車排在隊首時，後面的直行車也會一起等。程式疏導可以依車況提早進入允許左轉的綠燈。</p>
+          <p>切換到「主線車潮突然增加」，111 輛車的平均停等由 31.0 秒降至 24.9 秒，多放行 12 輛，支線平均則多等約 1.7 秒。結果會隨車流與配時改變。</p>
         </div>
       </details>
       <details class="settings">
@@ -398,10 +405,10 @@
     </div>
   </main>
 
-<script src="./src/traffic-comparison.js?v=mainline-counts"></script>
+<script src="./src/traffic-comparison.js?v=morning-0700"></script>
 <script>
 (() => {
-  const { PH, STEPS_PER_SECOND, DURATION, makeComparison, makeGeometry, signals, metrics, mainlineQueues } = window.TrafficComparison;
+  const { PH, STEPS_PER_SECOND, MORNING_PEAK_SECONDS, makeComparison, makeGeometry, signals, metrics, mainlineQueues } = window.TrafficComparison;
   const $ = id => document.getElementById(id);
   const canvas = $('c');
   const ctx = canvas.getContext('2d');
@@ -409,7 +416,7 @@
   const scenarios = {
     surge: { rate:0.35, hint:'前 45 秒以右側轉彎車潮為主，接著減少來車。' },
     balanced: { rate:0.20, hint:'來車機率維持固定，方向分布較均衡。' },
-    morning: { rate:0.22, hint:'右側左轉車比例較高。' },
+    morning: { rate:0.65, hint:'從 07:00 模擬 10 分鐘。主線右方上游約 300 公尺，前 6 分鐘右側來車密集。' },
     evening: { rate:0.22, hint:'支線右轉車比例較高。' },
   };
   const metricRows = [
@@ -673,13 +680,21 @@
       row.difference.className = difference === 0 ? '' : (difference < 0) === row.lower ? 'improved' : 'worsened';
     }
 
-    $('clock').textContent = `${Math.floor(seconds)} / ${DURATION} 秒 · 到車 ${fixed.arrived} 輛`;
+    const elapsed = Math.floor(seconds);
+    const morning = fixed.settings.scenario === 'morning';
+    const minutes = String(Math.floor(elapsed / 60)).padStart(2, '0');
+    const secondsPart = String(elapsed % 60).padStart(2, '0');
+    const timeOfDay = morning ? `07:${minutes}:${secondsPart} · ` : '';
+    $('clock').textContent = `${timeOfDay}${elapsed} / ${comparison.duration} 秒 · 到車 ${fixed.arrived} 輛`;
     if (done){
       const gap = Number((fixedMetrics.mean - adaptiveMetrics.mean).toFixed(1));
       const percent = fixedMetrics.mean ? Math.round((fixedMetrics.mean - adaptiveMetrics.mean) / fixedMetrics.mean * 100) : 0;
-      $('result').textContent = gap === 0 ? '5 分鐘結果｜平均停等相同' :
-        `5 分鐘結果｜平均${gap > 0 ? '少' : '多'}等 ${Math.abs(gap).toFixed(1)} 秒${percent ? `（${Math.abs(percent)}%）` : ''}`;
+      const label = `${comparison.duration / 60} 分鐘結果`;
+      $('result').textContent = gap === 0 ? `${label}｜平均停等相同` :
+        `${label}｜平均${gap > 0 ? '少' : '多'}等 ${Math.abs(gap).toFixed(1)} 秒${percent ? `（${Math.abs(percent)}%）` : ''}`;
       $('result').className = 'result ' + (gap > 0 ? 'improved' : gap < 0 ? 'worsened' : '');
+    } else {
+      $('result').textContent = running ? '模擬進行中' : '模擬已暫停';
     }
 
     $('decisions').hidden = adaptive.decisions.length < 2;
@@ -702,6 +717,8 @@
     $('toggle').textContent = running ? '暫停' : '繼續';
     $('toggle').disabled = comparison.done;
     $('finish').disabled = comparison.done;
+    $('finish').textContent = `查看 ${comparison.duration / 60} 分鐘結果`;
+    $('morningPeak').hidden = comparison.fixed.settings.scenario !== 'morning';
   }
 
   function restart(){
@@ -729,8 +746,8 @@
     }
   }
 
-  function finish(){
-    while (!comparison.done) comparison.advance();
+  function pauseAt(target){
+    while (comparison.seconds < target && !comparison.done) comparison.advance();
     running = false;
     syncControls();
     renderResults();
@@ -793,10 +810,15 @@
   $('showFixed').addEventListener('click', () => setView('fixed'));
   $('showAdaptive').addEventListener('click', () => setView('adaptive'));
   $('reset').addEventListener('click', restart);
-  $('finish').addEventListener('click', finish);
+  $('finish').addEventListener('click', () => pauseAt(comparison.duration));
+  $('morningPeak').addEventListener('click', () => {
+    if (comparison.seconds > MORNING_PEAK_SECONDS) restart();
+    pauseAt(MORNING_PEAK_SECONDS);
+  });
   $('toggle').addEventListener('click', () => {
     running = !running;
     syncControls();
+    renderResults();
   });
   $('btnRightXwalkOn').addEventListener('click', () => { $('pRightOn').checked = true; restart(); });
   $('btnRightXwalkOff').addEventListener('click', () => { $('pRightOn').checked = false; restart(); });
