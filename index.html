@@ -159,6 +159,8 @@
     .worsened { color: var(--warn); }
     .settings { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
     .settings > .tiny { margin: 8px 0; }
+    .guide h3 { margin: 12px 0 3px; font-size: 13px; }
+    .guide p { color: var(--muted); font-size: 13px; line-height: 1.6; }
     .row, .checkrow {
       display: flex;
       align-items: center;
@@ -259,6 +261,17 @@
         <p class="result" id="result" aria-live="polite">模擬進行中</p>
         <div class="tiny">停等以秒計，包含還在等和零停等的車。差異依四捨五入前的數值計算。</div>
       </section>
+      <details class="settings guide">
+        <summary>操作與結果說明</summary>
+        <div class="guide-content">
+          <h3>怎麼操作</h3>
+          <p>選擇車流情境後，固定秒數與程式疏導會同步模擬，使用相同的來車時間、路線與車速。切換按鈕可看同一時刻的兩個路口。按「查看 5 分鐘結果」可直接完成比較。</p>
+          <h3>程式何時調整號誌</h3>
+          <p>固定模式預設為主線直行 26 秒、主線直行與轉彎 28 秒、支線 38 秒。程式疏導每秒檢查各車道的近車。達最短綠燈後，若連續 2 秒沒有可放行的近車，就提早換燈。若仍有近車，最多可比固定配時多給 12 秒，綠燈上限為 120 秒。兩套模式共用黃燈、全紅及行人時段的規則。</p>
+          <h3>怎麼讀結果</h3>
+          <p>平均停等包含還在等和零停等的車。「已放行」是獲准越過停止位置的車。預設車潮情境中，111 輛車的平均停等由 31.0 秒降至 24.9 秒，多放行 12 輛，支線平均則多等約 1.7 秒。切換情境後，結果會隨車流與配時改變。</p>
+        </div>
+      </details>
       <details class="settings">
         <summary>調整號誌、車流量與斑馬線</summary>
         <p class="tiny">每次調整會讓兩種控制從同一秒重新開始。</p>
